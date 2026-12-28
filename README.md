@@ -34,10 +34,12 @@
 
 ## 安装
 
-在 Magpie 的插件管理中添加本地路径，或执行：
+在 Magpie 的插件管理中添加 GitHub 仓库，或执行：
 
 ```bash
-magpie plugin add C:/2.WorkSpace/Me/magpie-plg/magpie-pulse
+magpie plugin add github:wangliqiang1026/magpie-pulse
+# 或使用完整 GitHub 地址
+magpie plugin add git+https://github.com/wangliqiang1026/magpie-pulse.git
 ```
 
 添加后在 Magpie 侧边栏打开 **「模型测活」（Model Pulse）** 页面即可。
@@ -53,5 +55,5 @@ magpie plugin add C:/2.WorkSpace/Me/magpie-plg/magpie-pulse
 ## 卸载
 
 ```bash
-magpie plugin remove C:/2.WorkSpace/Me/magpie-plg/magpie-pulse
+magpie plugin rm magpie-pulse
 ```
