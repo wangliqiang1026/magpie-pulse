@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>模型测活</title>
+  <style>
+    body { margin: 0; padding: 40px 20px; font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; display: grid; place-items: center; min-height: 60vh; }
+    .box { max-width: 420px; text-align: center; padding: 24px 28px; border-radius: 14px; background: var(--magpie-pane, #fff); color: var(--magpie-fg, #1f2937); }
+    h2 { margin: 0 0 10px; font-size: 17px; }
+    p { margin: 6px 0; font-size: 13px; opacity: 0.8; word-break: break-all; }
+    button { margin-top: 14px; padding: 7px 16px; border-radius: 8px; border: 1px solid var(--magpie-accent, #2563eb); background: transparent; color: var(--magpie-accent, #2563eb); cursor: pointer; font: inherit; }
+    a { display: inline-block; margin-top: 10px; color: var(--magpie-accent, #2563eb); font-size: 13px; }
+  </style>
+  <script src="_magpie/bridge.js"></script>
+  <script src="launch.js?v=0.3.2" defer></script>
+</head>
+<body>
+  <div class="box">
+    <h2>正在进入模型测活…</h2>
+    <p id="status">正在连接后台测活引擎</p>
+    <a id="directLink" href="#" target="_blank" rel="noreferrer">在新窗口打开监控台 ↗</a>
+  </div>
+</body>
+</html>

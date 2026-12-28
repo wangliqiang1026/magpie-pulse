@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<title>模型测活 · Model Pulse</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css?v=__APP_VERSION__">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <img src="icon.svg" alt="" width="30" height="30">
+    <div>
+      <h1>模型测活 <span class="sub">Model Pulse</span> <span class="badge muted" id="versionBadge" title="页面与后端版本号">v__APP_VERSION__</span></h1>
+      <div class="muted small" id="gatewayInfo">正在连接后端…</div>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span class="live-dot" id="liveDot" title="实时连接状态"></span>
+    <span class="muted small" id="liveText">连接中</span>
+    <button class="btn ghost" id="btnHardRefresh" title="忽略缓存重新加载页面与脚本（插件更新后点此刷新）">刷新页面</button>
+    <button class="btn ghost" id="btnTestAlert" title="测试桌面与页面提醒">测试提醒</button>
+    <button class="btn ghost" id="btnTheme" title="切换深浅色主题">主题</button>
+    <button class="btn primary" id="btnSettings">设置</button>
+  </div>
+</header>
+
+<div id="alertBanner" class="alert-banner hidden">
+  <div class="alert-banner-body">
+    <strong id="alertBannerTitle">异常提醒</strong>
+    <span id="alertBannerText"></span>
+  </div>
+  <div class="row gap8">
+    <button class="btn small" id="btnAckAlerts">知道了</button>
+  </div>
+</div>
+
+<section class="stats" id="statCards">
+  <div class="card stat"><div class="stat-label">监控目标</div><div class="stat-value" id="stTargets">-</div><div class="stat-sub" id="stTargetsSub"></div></div>
+  <div class="card stat ok"><div class="stat-label">正常模型</div><div class="stat-value" id="stHealthy">-</div><div class="stat-sub" id="stHealthySub"></div></div>
+  <div class="card stat bad"><div class="stat-label">异常 / 告警</div><div class="stat-value" id="stBad">-</div><div class="stat-sub" id="stBadSub"></div></div>
+  <div class="card stat"><div class="stat-label">平均延迟 / P95</div><div class="stat-value" id="stLatency">-</div><div class="stat-sub">首字延迟见测活记录</div></div>
+  <div class="card stat"><div class="stat-label">最近成功率</div><div class="stat-value" id="stRate">-</div><div class="stat-sub" id="stRateSub">近 50 次测活</div></div>
+  <div class="card stat"><div class="stat-label">正在测活</div><div class="stat-value" id="stRunning">0</div><div class="stat-sub ellipsis" id="stRunningSub"></div></div>
+</section>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="targets">监控目标 <span class="pill" id="cntTargets">0</span></button>
+  <button class="tab" data-tab="discover">供应商与模型</button>
+  <button class="tab" data-tab="history">测活记录</button>
+  <button class="tab" data-tab="alerts">告警事件 <span class="pill warn hidden" id="cntAlerts">0</span></button>
+</nav>
+
+<main>
+  <!-- Targets -->
+  <section class="panel" id="panel-targets">
+    <div class="toolbar">
+      <div class="row gap8 wrap">
+        <select id="targetFilterProvider" class="input"><option value="">全部供应商</option></select>
+        <select id="targetFilterState" class="input">
+          <option value="">全部状态</option>
+          <option value="enabled">仅已开启</option>
+          <option value="disabled">仅已暂停</option>
+          <option value="fail">最近失败</option>
+        </select>
+      </div>
+      <div class="row gap8 wrap">
+        <button class="btn" id="btnRunAllDue" title="立即测活全部已开启目标">全部立即测活</button>
+        <button class="btn primary" id="btnQuickAdd">+ 添加监控</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:64px">开关</th>
+            <th>目标</th>
+            <th style="width:110px">类型</th>
+            <th style="width:120px">间隔</th>
+            <th>最近一次结果</th>
+            <th style="width:130px">下次执行</th>
+            <th style="width:260px">操作</th>
+          </tr>
+        </thead>
+        <tbody id="targetsBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Discover -->
+  <section class="panel hidden" id="panel-discover">
+    <div class="toolbar">
+      <div class="row gap8 wrap grow">
+        <input id="modelSearch" class="input grow" placeholder="搜索供应商或模型名，例如 claude / gpt / glm…">
+        <select id="discoverProviderFilter" class="input"><option value="">全部供应商</option></select>
+        <label class="check"><input type="checkbox" id="onlyEnabledModels" checked> 仅勾选启用</label>
+      </div>
+      <div class="row gap8 wrap">
+        <button class="btn" id="btnRefreshModels">刷新模型列表</button>
+        <button class="btn" id="btnBatchCheck" disabled>测活所选 (<span id="selCount">0</span>)</button>
+        <button class="btn primary" id="btnAddSelected" disabled>添加所选为监控</button>
+      </div>
+    </div>
+    <div class="split">
+      <aside class="prov-list" id="provList"></aside>
+      <div class="model-area">
+        <div class="model-area-head" id="modelAreaHead"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:36px"><input type="checkbox" id="checkAllModels"></th>
+                <th>模型</th>
+                <th style="width:130px">状态</th>
+                <th style="width:110px">最近延迟</th>
+                <th style="width:150px">监控情况</th>
+                <th style="width:170px">操作</th>
+              </tr>
+            </thead>
+            <tbody id="modelsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- History -->
+  <section class="panel hidden" id="panel-history">
+    <div class="toolbar">
+      <div class="row gap8 wrap">
+        <select id="histProvider" class="input"><option value="">全部供应商</option></select>
+        <input id="histModel" class="input" placeholder="按模型筛选">
+        <label class="check"><input type="checkbox" id="histFailOnly"> 只看失败</label>
+      </div>
+      <div class="row gap8">
+        <button class="btn" id="btnRefreshHistory">刷新</button>
+        <button class="btn danger-ghost" id="btnClearHistory">清空记录</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:150px">时间</th>
+            <th>目标 / 来源</th>
+            <th>模型</th>
+            <th style="width:100px">结果</th>
+            <th style="width:120px">耗时 / TTFT</th>
+            <th>发送内容 → 模型回复 / 错误</th>
+            <th style="width:80px">详情</th>
+          </tr>
+        </thead>
+        <tbody id="historyBody"></tbody>
+      </table>
+    </div>
+    <div class="pager">
+      <span class="muted small" id="histTotal"></span>
+      <button class="btn small" id="btnMoreHistory">加载更多</button>
+    </div>
+  </section>
+
+  <!-- Alerts -->
+  <section class="panel hidden" id="panel-alerts">
+    <div class="toolbar">
+      <span class="muted small">连续失败达到阈值时触发；在「设置 → 异常提醒」中配置桌面通知、Webhook 与免打扰时间。</span>
+      <div class="row gap8">
+        <button class="btn" id="btnAckAlerts2">全部标为已读</button>
+        <button class="btn primary" id="btnTestAlert2">发送测试提醒</button>
+      </div>
+    </div>
+    <div id="alertsList" class="alerts-list"></div>
+  </section>
+</main>
+
+<!-- Settings Modal -->
+<div class="modal-backdrop hidden" id="settingsModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h2>测活与提醒设置</h2>
+      <button class="btn ghost" data-close="settingsModal">✕</button>
+    </div>
+    <div class="modal-body">
+      <h3>定时与测活</h3>
+      <div class="grid2">
+        <label class="field">默认间隔（秒）
+          <div class="row gap6">
+            <input type="number" id="set_intervalSec" min="15" max="86400" class="input">
+          </div>
+          <div class="quick-iv">
+            <button type="button" class="chip" data-iv="60">1分钟</button>
+            <button type="button" class="chip" data-iv="300">5分钟</button>
+            <button type="button" class="chip" data-iv="600">10分钟</button>
+            <button type="button" class="chip" data-iv="1800">30分钟</button>
+            <button type="button" class="chip" data-iv="3600">1小时</button>
+          </div>
+        </label>
+        <label class="field">间隔随机浮动 (%)
+          <input type="number" id="set_jitterPct" min="0" max="50" class="input">
+          <span class="hint">避免每次准点发送，降低规律感</span>
+        </label>
+        <label class="field">超时时间（秒）
+          <input type="number" id="set_timeoutSec" min="5" max="180" class="input">
+        </label>
+        <label class="field">最大输出 Token
+          <input type="number" id="set_maxTokens" min="16" max="512" class="input">
+          <span class="hint">收到首个文本即主动断开流</span>
+        </label>
+        <label class="field">并发数
+          <input type="number" id="set_concurrency" min="1" max="6" class="input">
+        </label>
+        <label class="field">失败重试次数（仅自动任务）
+          <input type="number" id="set_maxRetries" min="0" max="3" class="input">
+        </label>
+        <label class="field">连续失败几次后告警
+          <input type="number" id="set_failThreshold" min="1" max="10" class="input">
+        </label>
+        <label class="field">模型范围
+          <select id="set_scope" class="input">
+            <option value="enabled">仅 Magpie 已勾选启用的模型（推荐）</option>
+            <option value="all">供应商名下全部模型（含未勾选）</option>
+          </select>
+        </label>
+      </div>
+      <h3>客户端模拟（应对中转站校验客户端指纹）</h3>
+      <div class="grid2">
+        <label class="field">模拟客户端
+          <select id="set_clientProfile" class="input">
+            <option value="auto">自动（不模拟特定客户端）</option>
+            <option value="codex">模拟 Codex CLI（/v1/responses + codex_cli_rs 请求头）</option>
+            <option value="claude">模拟 Claude Code（/v1/messages + claude-cli 请求头）</option>
+          </select>
+        </label>
+      </div>
+      <div class="grid2">
+        <label class="field">模拟 Codex 版本号（上游提示“客户端过旧”时调整）
+          <input type="text" id="set_codexVersion" class="input" placeholder="0.179.0">
+        </label>
+        <label class="field">模拟 Claude Code 版本号
+          <input type="text" id="set_claudeVersion" class="input" placeholder="2.1.121">
+        </label>
+      </div>
+      <label class="field full">测活额外请求头（可选，每行一条 Key: Value，附加到所有测活请求）
+        <textarea id="set_customHeaders" rows="2" class="input" placeholder="例如：X-Custom-Client: my-relay"></textarea>
+      </label>
+
+      <h3>失败自适应延长间隔</h3>
+      <div class="grid2">
+        <label class="check-line"><input type="checkbox" id="set_backoffEnabled"> 测试失败时自动延长下次测试间隔（恢复后清零）</label>
+        <label class="field">延长倍数
+          <input type="number" id="set_backoffFactor" min="1.2" max="10" step="0.1" class="input">
+        </label>
+        <label class="field">延长后的最大间隔（秒）
+          <input type="number" id="set_backoffMaxSec" min="60" max="86400" class="input">
+        </label>
+      </div>
+
+      <label class="field full">自定义提问模板（每行一条，可留空使用内置随机池；{a} {b} {c} 会替换为随机数字）
+        <textarea id="set_prompts" rows="3" class="input" placeholder="例如：心算 {a}×{b}，只写最终数字"></textarea>
+      </label>
+
+      <h3>异常提醒</h3>
+      <div class="grid2">
+        <label class="check-line"><input type="checkbox" id="set_sound"> 页面提示音（需页面处于打开状态）</label>
+        <label class="check-line"><input type="checkbox" id="set_desktopNotify"> 系统桌面弹窗通知</label>
+        <label class="check-line"><input type="checkbox" id="set_browserNotify"> 浏览器通知（点击开启权限）</label>
+        <label class="check-line"><input type="checkbox" id="set_notifyRecovery"> 恢复后发送恢复通知</label>
+        <label class="field">同一目标告警免打扰（分钟）
+          <input type="number" id="set_muteMinutes" min="0" max="1440" class="input">
+        </label>
+        <label class="field">Webhook 方式
+          <select id="set_webhookMethod" class="input"><option value="POST">POST JSON</option><option value="GET">GET 参数</option></select>
+        </label>
+      </div>
+      <label class="field full">Webhook 地址（支持企业微信 / 钉钉 / 飞书 / Server酱 自动格式）
+        <input type="text" id="set_webhookUrl" class="input" placeholder="https://...">
+      </label>
+      <label class="field full">自定义请求头（可选，每行一条 Key: Value）
+        <textarea id="set_webhookHeaders" rows="2" class="input" placeholder="Authorization: Bearer xxx"></textarea>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="btnTestAlert3">发送测试提醒</button>
+      <div class="grow"></div>
+      <button class="btn" data-close="settingsModal">取消</button>
+      <button class="btn primary" id="btnSaveSettings">保存设置</button>
+    </div>
+  </div>
+</div>
+
+<!-- Target Edit Modal -->
+<div class="modal-backdrop hidden" id="targetModal">
+  <div class="modal small-modal">
+    <div class="modal-head">
+      <h2 id="targetModalTitle">编辑监控目标</h2>
+      <button class="btn ghost" data-close="targetModal">✕</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="tm_id">
+      <label class="field full">间隔（秒，留空跟随全局默认）
+        <input type="number" id="tm_intervalSec" min="15" max="86400" placeholder="留空 = 默认" class="input">
+      </label>
+      <label class="field full" id="tm_sampleWrap">每次抽样模型数量（供应商监控）
+        <input type="number" id="tm_sampleCount" min="1" max="20" class="input">
+      </label>
+      <label class="field full">指定账号 pin（可选，留空自动选择可用账号）
+        <input type="text" id="tm_pin" class="input" placeholder="provider/xxxx">
+      </label>
+      <label class="field full">模拟客户端（该中转站要求特定客户端指纹时使用）
+        <select id="tm_clientProfile" class="input">
+          <option value="auto">跟随全局设置</option>
+          <option value="codex">模拟 Codex CLI（强制走 /v1/responses）</option>
+          <option value="claude">模拟 Claude Code（强制走 /v1/messages）</option>
+        </select>
+      </label>
+      <label class="field full">失败自动延长间隔
+        <select id="tm_backoffEnabled" class="input">
+          <option value="default">跟随全局设置</option>
+          <option value="on">开启（失败自动延长）</option>
+          <option value="off">关闭（固定间隔，不自动延长）</option>
+        </select>
+      </label>
+      <label class="field full">当前额外延长时间（秒，0 = 不延长；手动修改立即生效）
+        <input type="number" id="tm_extraDelaySec" min="0" max="86400" step="10" class="input">
+        <div class="msub" id="tm_backoffHint" style="margin-top:4px"></div>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <div class="grow"></div>
+      <button class="btn" data-close="targetModal">取消</button>
+      <button class="btn primary" id="btnSaveTarget">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- Quick Add Modal -->
+<div class="modal-backdrop hidden" id="quickAddModal">
+  <div class="modal small-modal">
+    <div class="modal-head">
+      <h2>添加监控目标</h2>
+      <button class="btn ghost" data-close="quickAddModal">✕</button>
+    </div>
+    <div class="modal-body">
+      <label class="field full">监控方式
+        <select id="qa_kind" class="input">
+          <option value="provider">按供应商抽样监控（轮换抽取该供应商下的模型）</option>
+          <option value="model">指定单个模型监控</option>
+        </select>
+      </label>
+      <label class="field full">供应商
+        <select id="qa_provider" class="input"></select>
+      </label>
+      <label class="field full hidden" id="qa_modelWrap">模型
+        <select id="qa_model" class="input"></select>
+      </label>
+      <label class="field full" id="qa_sampleWrap">每次抽样数量
+        <input type="number" id="qa_sampleCount" value="1" min="1" max="20" class="input">
+      </label>
+      <label class="field full">间隔（秒，留空用全局默认）
+        <input type="number" id="qa_intervalSec" min="15" placeholder="默认" class="input">
+      </label>
+    </div>
+    <div class="modal-foot">
+      <div class="grow"></div>
+      <button class="btn" data-close="quickAddModal">取消</button>
+      <button class="btn primary" id="btnDoQuickAdd">添加并开启</button>
+    </div>
+  </div>
+</div>
+
+<!-- Request Detail Modal -->
+<div class="modal-backdrop hidden" id="detailModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h2 id="detailTitle">测活请求详情</h2>
+      <button class="btn ghost" data-close="detailModal">✕</button>
+    </div>
+    <div class="modal-body" id="detailBody"></div>
+    <div class="modal-foot">
+      <div class="grow"></div>
+      <button class="btn" data-close="detailModal">关闭</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toastWrap"></div>
+<script src="app.js?v=__APP_VERSION__" defer></script>
+</body>
+</html>

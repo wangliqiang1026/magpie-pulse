@@ -1,0 +1,58 @@
+{
+  "name": "magpie-pulse",
+  "version": "0.3.2",
+  "description": "Magpie 模型定时测活插件：选择供应商或模型开启定时检测，伪装日常微任务低耗测活，实时记录与异常提醒。",
+  "type": "module",
+  "main": "./index.mjs",
+  "files": [
+    "index.mjs",
+    "src",
+    "page",
+    "ui",
+    "README.md"
+  ],
+  "license": "MIT",
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "magpie-page",
+    "model-monitoring",
+    "health-check"
+  ],
+  "magpie": {
+    "name": "模型测活",
+    "icon": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232563eb'/%3E%3Cpath d='M10 34h11l6-14 10 26 6-12h11' fill='none' stroke='%23fff' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E",
+    "summary": {
+      "zh": "模型定时测活：选定供应商或模型，伪装日常微请求低耗测活，展示测活记录与间隔配置，异常时声音/通知/Webhook 提醒。",
+      "en": "Scheduled model health checks for Magpie with natural micro-prompts, history logs, interval settings and failure alerts."
+    },
+    "page": {
+      "title": "Model Pulse",
+      "titles": {
+        "zh": "模型测活",
+        "zh-TW": "模型測活"
+      },
+      "file": "page/index.html",
+      "icon": "page/icon.svg",
+      "service": {
+        "port": 34977,
+        "option": "port"
+      },
+      "keepAlive": true
+    },
+    "options": {
+      "port": 34977
+    },
+    "actions": [
+      {
+        "id": "monitor-provider",
+        "menu": "provider",
+        "title": "Monitor with Pulse",
+        "titles": {
+          "zh": "加入模型测活监控",
+          "zh-TW": "加入模型測活監控"
+        }
+      }
+    ]
+  }
+}
