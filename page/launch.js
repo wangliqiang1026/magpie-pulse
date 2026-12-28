@@ -1,5 +1,5 @@
 (() => {
-  const PAGE_VERSION = "0.3.3";
+  const PAGE_VERSION = "0.3.4";
   const status = document.getElementById("status");
   const link = document.getElementById("directLink");
   let retryBtn = null;
@@ -13,71 +13,42 @@
     }
   }
 
-  function showRetry(msg, targetUrl) {
+  function showRetry(msg) {
     status.textContent = msg;
     if (!retryBtn) {
       retryBtn = document.createElement("button");
       retryBtn.type = "button";
       retryBtn.textContent = "重新连接";
-      retryBtn.onclick = () => {
-        retryBtn.disabled = true;
-        status.textContent = "正在重新探测后台测活引擎…";
-        connectAndJump(targetUrl).finally(() => {
-          if (retryBtn) retryBtn.disabled = false;
-        });
-      };
+      retryBtn.onclick = () => location.reload();
       status.after(retryBtn);
     }
   }
 
-  async function probePing(baseUrl) {
-    const pingUrl = new URL("api/ping", baseUrl);
-    pingUrl.searchParams.set("_t", String(Date.now()));
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 1800);
-    try {
-      const res = await fetch(pingUrl.href, { cache: "no-store", signal: ctrl.signal });
-      if (!res.ok) return null;
-      const j = await res.json().catch(() => null);
-      if (j?.ok && j.app === "magpie-pulse") return j;
-      return null;
-    } catch {
-      return null;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  async function waitForBackend(baseUrl, maxWaitMs = 10000) {
+  async function probeSameOriginPing(baseUrl, maxWaitMs = 6000) {
     const start = Date.now();
-    let attempt = 0;
     while (Date.now() - start < maxWaitMs) {
-      attempt++;
-      const info = await probePing(baseUrl);
-      if (info) return info;
-      const elapsed = Math.max(1, Math.round((Date.now() - start) / 1000));
-      status.textContent = attempt <= 1
-        ? "正在连接后台测活引擎…"
-        : `正在等待后台测活服务就绪（已等待 ${elapsed} 秒）…`;
-      await new Promise((r) => setTimeout(r, 500));
+      const pingUrl = new URL("api/ping", baseUrl);
+      pingUrl.searchParams.set("_t", String(Date.now()));
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 1500);
+      try {
+        const res = await fetch(pingUrl.href, { cache: "no-store", signal: ctrl.signal });
+        if (res.ok) {
+          const j = await res.json().catch(() => null);
+          if (j?.ok && j.app === "magpie-pulse") return j;
+        }
+      } catch {
+      } finally {
+        clearTimeout(timer);
+      }
+      await new Promise((r) => setTimeout(r, 400));
     }
     return null;
   }
 
-  async function connectAndJump(url) {
-    const info = await waitForBackend(url, 10000);
-    if (!info) {
-      showRetry(
-        `未能连接到后台测活服务（${url.origin}）。请点击重试，或在 Magpie「插件」页重新开启「模型测活」。`,
-        url
-      );
-      return;
-    }
-    url.searchParams.set("v", info.version || PAGE_VERSION);
-    link.href = url.href;
-    status.textContent = `已就绪，正在跳转（v${info.version || PAGE_VERSION}）…`;
-    location.replace(url.href);
-  }
+  const fallbackTimer = setTimeout(() => {
+    showRetry("连接耗时较长，请点击重试，或通过下方链接在新窗口打开。");
+  }, 6000);
 
   async function run() {
     let opts = {};
@@ -107,7 +78,20 @@
     url.searchParams.set("v", PAGE_VERSION);
     link.href = url.href;
 
-    await connectAndJump(url);
+    // Desktop sandbox page enforces CSP `connect-src 'self'`, which blocks cross-origin fetch
+    // to 127.0.0.1:<port> from wails.localhost. Only probe when same-origin (proxied web view);
+    // otherwise navigate directly.
+    if (url.origin === location.origin) {
+      const info = await probeSameOriginPing(url);
+      if (info?.version) {
+        url.searchParams.set("v", info.version);
+        link.href = url.href;
+      }
+    }
+
+    clearTimeout(fallbackTimer);
+    status.textContent = `已就绪，正在跳转（v${url.searchParams.get("v") || PAGE_VERSION}）…`;
+    location.replace(url.href);
   }
 
   function navigate(params) {
@@ -117,6 +101,7 @@
   }
 
   run().catch((err) => {
-    status.textContent = "连接失败：" + String(err?.message || err);
+    clearTimeout(fallbackTimer);
+    showRetry("连接失败：" + String(err?.message || err));
   });
 })();
