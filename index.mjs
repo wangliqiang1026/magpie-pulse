@@ -6,8 +6,22 @@ import { startServer } from "./src/server.mjs";
 import { VERSION } from "./src/version.mjs";
 
 const DEFAULT_PORT = 34977;
+const WATCHDOG_INTERVAL_MS = 1500;
 
 let instancePromise = null;
+
+async function pingService(port, timeoutMs = 1200) {
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/api/ping`, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!r.ok) return null;
+    const j = await r.json().catch(() => null);
+    return j && typeof j === "object" ? j : null;
+  } catch {
+    return null;
+  }
+}
 
 async function ensureBackend(input, options) {
   const configDir = input?.directory || input?.worktree || process.cwd();
@@ -22,42 +36,124 @@ async function ensureBackend(input, options) {
   let port = Number(options?.port || store.state.settings?.port || DEFAULT_PORT);
   if (!Number.isInteger(port) || port < 1 || port > 65535) port = DEFAULT_PORT;
 
-  let service = null;
-  // Retry binding briefly in case a retiring host is releasing the socket
-  for (let attempt = 0; attempt < 20; attempt++) {
+  const backend = { reused: false, port, service: null, store, engine: null };
+  let watchdogTimer = null;
+  let takeoverInFlight = false;
+  let stopped = false;
+
+  const stopWatchdog = () => {
+    if (watchdogTimer) {
+      clearInterval(watchdogTimer);
+      watchdogTimer = null;
+    }
+  };
+
+  const cleanup = () => {
+    if (stopped) return;
+    stopped = true;
+    stopWatchdog();
+    try { backend.engine?.stop?.(); } catch {}
+    backend.engine = null;
+    const svc = backend.service;
+    backend.service = null;
+    if (svc) {
+      try { svc.close?.(); } catch {}
+    }
+  };
+
+  process.once("SIGTERM", cleanup);
+  process.once("SIGINT", cleanup);
+  if (!process.stdin.readableEnded) {
+    process.stdin.once("end", cleanup);
+  }
+
+  const startLocalService = async (reason = "启动") => {
+    if (stopped || backend.service) return true;
+    const service = await startServer({ store, engine, port });
+    if (stopped) {
+      await service.close?.().catch(() => {});
+      return false;
+    }
+    backend.reused = false;
+    backend.port = service.port;
+    backend.service = service;
+    backend.engine = engine;
+    stopWatchdog();
+    engine.start();
+    console.log(`[magpie-pulse] v${VERSION} 测活服务已${reason}: http://127.0.0.1:${service.port}/ (数据目录: ${dataDir})`);
+    return true;
+  };
+
+  // Standby watchdog: when a retiring host temporarily holds the port during Magpie
+  // plugin reload/install, take over automatically as soon as that host exits.
+  // Uses unref() so short-lived CLI hosts (e.g. `magpie plugin --json`) exit normally.
+  const startStandbyWatchdog = () => {
+    if (stopped || watchdogTimer || backend.service) return;
+    watchdogTimer = setInterval(async () => {
+      if (stopped || backend.service || takeoverInFlight) return;
+      takeoverInFlight = true;
+      try {
+        const info = await pingService(port, 1000);
+        if (info?.ok && info.app === "magpie-pulse") {
+          if (info.version && info.version !== VERSION) {
+            await fetch(`http://127.0.0.1:${port}/api/shutdown`, {
+              method: "POST",
+              signal: AbortSignal.timeout(1200),
+            }).catch(() => {});
+            await new Promise((r) => setTimeout(r, 400));
+          } else {
+            return;
+          }
+        }
+        await startLocalService("接管并启动");
+      } catch (err) {
+        if (err?.code !== "EADDRINUSE") {
+          console.error("[magpie-pulse] 后台接管测活服务失败:", err?.message || err);
+        }
+      } finally {
+        takeoverInFlight = false;
+      }
+    }, WATCHDOG_INTERVAL_MS);
+    watchdogTimer.unref?.();
+  };
+
+  let sameVersionHits = 0;
+  // Brief initial retry window (<= ~4s) so we stay well within Magpie's host load budget.
+  for (let attempt = 0; attempt < 8; attempt++) {
     try {
-      service = await startServer({ store, engine, port });
-      break;
+      await startLocalService("启动");
+      return backend;
     } catch (err) {
       if (err?.code !== "EADDRINUSE") throw err;
-      // Check if an existing healthy magpie-pulse instance already owns this port
-      if (attempt === 0 || attempt % 5 === 0) {
-        try {
-          const r = await fetch(`http://127.0.0.1:${port}/api/ping`, { signal: AbortSignal.timeout(1500) });
-          const j = await r.json();
-          if (j?.ok && j.app === "magpie-pulse") {
-            if (j.version === VERSION) {
-              return { reused: true, port, store, engine: null };
-            }
-            // Running backend is an older build: stop its scheduler/server and take over the port.
-            await fetch(`http://127.0.0.1:${port}/api/shutdown`, { method: "POST", signal: AbortSignal.timeout(1500) }).catch(() => {});
-            await new Promise((r) => setTimeout(r, 600));
-            break;
+      const info = await pingService(port, 1200);
+      if (info?.ok && info.app === "magpie-pulse") {
+        if (info.version === VERSION) {
+          sameVersionHits++;
+          // Give a retiring host a short moment (~1.5s) to release the port;
+          // if still occupied, return promptly and monitor in standby mode.
+          if (sameVersionHits >= 3) {
+            backend.reused = true;
+            startStandbyWatchdog();
+            console.log(`[magpie-pulse] v${VERSION} 检测到同版本服务运行中 (port ${port})，已进入热备监听，原宿主退出后将自动接管。`);
+            return backend;
           }
-        } catch {}
+        } else {
+          // Running backend is a different build: stop its scheduler/server and take over the port.
+          await fetch(`http://127.0.0.1:${port}/api/shutdown`, {
+            method: "POST",
+            signal: AbortSignal.timeout(1500),
+          }).catch(() => {});
+        }
       }
-      await new Promise((r) => setTimeout(r, 700));
+      await new Promise((r) => setTimeout(r, 500));
     }
   }
 
-  if (!service) {
-    console.error(`[magpie-pulse] 端口 ${port} 被占用，无法启动测活服务。可在插件选项中修改 port。`);
-    return null;
-  }
-
-  engine.start();
-  console.log(`[magpie-pulse] v${VERSION} 测活服务已启动: http://127.0.0.1:${service.port}/ (数据目录: ${dataDir})`);
-  return { reused: false, port: service.port, service, store, engine };
+  // Fallback: keep standby watchdog active in case port becomes free shortly after load.
+  backend.reused = true;
+  startStandbyWatchdog();
+  console.error(`[magpie-pulse] 端口 ${port} 暂时被占用，已进入后台热备等待接管（可在插件选项中修改 port）。`);
+  return backend;
 }
 
 function cleanToolResult(data) {
