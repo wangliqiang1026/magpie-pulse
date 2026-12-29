@@ -1,5 +1,5 @@
 (() => {
-  const PAGE_VERSION = "0.3.4";
+  const PAGE_VERSION = "0.3.5";
   const status = document.getElementById("status");
   const link = document.getElementById("directLink");
   let retryBtn = null;

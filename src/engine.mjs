@@ -29,11 +29,54 @@ export class PulseEngine {
     this.startedAt = Date.now();
     this.scheduleMin = Infinity;
 
+    this.restoreFromHistory();
+
     // Periodic discovery refresh every 2 minutes
     this.discoveryTimer = setInterval(() => {
       this.refreshDiscovery().catch(() => {});
     }, 120_000);
     this.discoveryTimer.unref?.();
+  }
+
+  restoreFromHistory() {
+    const hist = this.store.history || [];
+    if (!hist.length) return;
+    const byTarget = new Map();
+    for (const r of hist) {
+      if (r.targetId && !byTarget.has(r.targetId)) byTarget.set(r.targetId, r);
+    }
+    let targetsChanged = false;
+    for (const t of this.store.state.targets) {
+      if (!t.lastResult && byTarget.has(t.id)) {
+        const r = byTarget.get(t.id);
+        t.lastResult = { ok: Boolean(r.ok), at: r.at, ms: r.ms || 0, model: r.model || "", error: r.error || "", httpStatus: r.httpStatus || 0, sampleCount: 1 };
+        if (!t.lastRunAt || r.at > t.lastRunAt) t.lastRunAt = r.at;
+        targetsChanged = true;
+      }
+    }
+    if (targetsChanged) this.store.persistState();
+
+    const seen = new Set();
+    for (const r of hist) {
+      if (seen.has(r.model)) continue;
+      seen.add(r.model);
+      this.statusMap.set(r.model, {
+        ok: Boolean(r.ok),
+        lastMs: r.ms || 0,
+        ttftMs: r.ttftMs || 0,
+        checkedAt: r.at || 0,
+        lastError: r.error || "",
+        lastStatus: r.status || "",
+        httpStatus: r.httpStatus || 0,
+        reply: r.reply || "",
+        prompt: r.prompt || "",
+        consecutiveFails: r.ok ? 0 : 1,
+        alerted: false,
+        totalChecks: 1,
+        totalOk: r.ok ? 1 : 0,
+        model: r.model,
+      });
+    }
   }
 
   start() {
@@ -174,6 +217,7 @@ export class PulseEngine {
             scheduled: true,
           });
           t.lastResult = { ok: false, error: rec.error, at: rec.at, ms: 0 };
+          this.store.persistState();
           this.emit("record", rec);
           return [rec];
         }
@@ -342,6 +386,19 @@ export class PulseEngine {
       manual: Boolean(manual),
       at: Date.now(),
     });
+
+    if (target && target.kind === "model") {
+      target.lastResult = {
+        ok: Boolean(result.ok),
+        at: rec.at,
+        ms: result.ms || 0,
+        model: modelId,
+        error: result.error || "",
+        httpStatus: result.httpStatus || 0,
+        sampleCount: 1,
+      };
+      this.store.persistState();
+    }
 
     this.statsCacheAt = 0;
     this.emit("record", rec);

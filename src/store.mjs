@@ -60,6 +60,7 @@ export const makeTarget = (partial) => {
     createdAt: partial.createdAt || Date.now(),
     lastRunAt: partial.lastRunAt || 0,
     nextRunAt: partial.nextRunAt || 0,
+    lastResult: partial.lastResult && typeof partial.lastResult === "object" ? partial.lastResult : null,
   };
 };
 
@@ -219,7 +220,7 @@ export class Store {
 
 function cleanVersion(v, fallback) {
   const s = String(v ?? "").trim();
-  return /^d+.d+.d+([+-][w.]+)?$/.test(s) ? s : fallback;
+  return /^\d+\.\d+\.\d+([+-][\w.]+)?$/.test(s) ? s : fallback;
 }
 
 function sanitizeSettings(s) {

@@ -1,6 +1,6 @@
 {
   "name": "magpie-pulse",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "Magpie 模型定时测活插件：选择供应商或模型开启定时检测，伪装日常微任务低耗测活，实时记录与异常提醒。",
   "type": "module",
   "main": "./index.mjs",

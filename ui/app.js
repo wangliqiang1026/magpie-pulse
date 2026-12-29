@@ -660,9 +660,16 @@ async function checkSingleModel(modelId) {
 async function addTargets(payload) {
   try {
     const j = await api("targets", { method: "POST", body: payload });
-    toast("已添加监控", `新增/已存在共 ${(j.added || []).length} 项`, "success");
+    toast("已添加监控", `新增/已存在共 ${(j.added || []).length} 项，将自动执行首次测活`, "success");
     await refreshState();
     renderModels();
+    clearTimeout(window.__addPollTimer);
+    const startedAt = Date.now();
+    const poll = async () => {
+      await refreshState();
+      if (Date.now() - startedAt < 45000) window.__addPollTimer = setTimeout(poll, 2500);
+    };
+    window.__addPollTimer = setTimeout(poll, 2000);
   } catch (e) { toast("添加失败", e.message, "error"); }
 }
 
@@ -953,6 +960,10 @@ function connectSSE() {
       try {
         const d = JSON.parse(ev.data);
         if (d.type === "hello") $("liveDot").classList.add("on");
+        if (d.type === "run-done" || d.type === "targets" || d.type === "run-start") {
+          refreshState();
+          if (d.type === "run-done" && state.activeTab === "history") loadHistory(true).catch(() => {});
+        }
       } catch {}
     });
     es.addEventListener("record", () => {
